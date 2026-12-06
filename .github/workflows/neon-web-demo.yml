@@ -1,0 +1,54 @@
+name: NEON DAW - Web Demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/neon-web-demo.yml']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: daijro/honeydew
+          ref: f2d8aa2abf9f1349e364bde1d5abd749578ed321
+          persist-credentials: false
+      - name: Apply NEON branding
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for path, old, new in [
+              ('src/lib.rs', 'pub const APP_NAME: &str = "Honeydew";', 'pub const APP_NAME: &str = "NEON DAW";'),
+              ('index.html', '<title>Honeydew</title>', '<title>NEON DAW</title>'),
+              ('src/app.rs', 'let left = (1.0 / 60.0 - begun.elapsed().as_secs_f32()).max(0.0);', 'let left = (1.0 / 120.0 - begun.elapsed().as_secs_f32()).max(0.0);')
+          ]:
+              p = Path(path)
+              s = p.read_text()
+              assert s.count(old) == 1, path
+              p.write_text(s.replace(old, new, 1))
+          PY
+          git diff > NEON-DAW.patch
+          printf '%s\n' 'NEON DAW: modified Honeydew, GPL-3.0-or-later.' 'Changes: 2026-12-06.' 'Source: https://github.com/daijro/honeydew/tree/f2d8aa2abf9f1349e364bde1d5abd749578ed321' 'Apply the included patch to that revision.' > NEON-CHANGES.txt
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: |
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar xz -C /usr/local/bin
+          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "WASM_OPT=$RUNNER_TEMP/binaryen-version_133/bin/wasm-opt" >> "$GITHUB_ENV"
+      - run: tools/web-dist.sh
+      - run: cp LICENSE THIRD_PARTY_NOTICES.md NEON-DAW.patch NEON-CHANGES.txt dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEON-DAW-Web
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
